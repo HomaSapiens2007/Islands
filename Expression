@@ -1,0 +1,160 @@
+#include <iostream>
+#include <string>
+#include <cctype>
+#include <cmath>
+#include <stdexcept>
+#include <map>
+
+using namespace std;
+
+class Parser {
+    const string& s;
+    size_t pos;
+    const map<string,double>& vars;
+    double eps;
+
+    void skip();
+    bool isTrue(double v);
+    double E();
+    double T();
+    double F();
+    double P();
+    double L();
+
+public:
+    Parser(const string& str, const map<string,double>& v);
+    double run();
+};
+
+Parser::Parser(const string& str, const map<string,double>& v)
+    : s(str), pos(0), vars(v), eps(1e-9) {}
+
+void Parser::skip() {
+    while (pos < s.size() && isspace((unsigned char)s[pos])) ++pos;
+}
+
+bool Parser::isTrue(double v) {
+    return fabs(v) > eps;
+}
+
+// ---------- E: сложение / вычитание ----------
+double Parser::E() {
+    double v = T();
+    char op;
+    double r;
+    for (;;) {
+        skip();
+        if (pos < s.size() && (s[pos] == '+' || s[pos] == '-')) {
+            op = s[pos++];
+            r = T();
+            v = (op == '+') ? v + r : v - r;
+        } else break;
+    }
+    return v;
+}
+
+// ---------- T: умножение / деление ----------
+double Parser::T() {
+    double v = F();
+    char op;
+    double r;
+    for (;;) {
+        skip();
+        if (pos < s.size() && (s[pos] == '*' || s[pos] == '/')) {
+            op = s[pos++];
+            r = F();
+            v = (op == '*') ? v * r : v / r;
+        } else break;
+    }
+    return v;
+}
+
+// ---------- F: отрицание ! ----------
+double Parser::F() {
+    double v;
+    skip();
+    if (pos < s.size() && s[pos] == '!') {
+        ++pos;
+        v = F();
+        return isTrue(v) ? 0.0 : 1.0;
+    }
+    return P();
+}
+
+// ---------- P: число, переменная, ( L ) ----------
+double Parser::P() {
+    double v;
+    size_t start;
+    string name;
+    map<string,double>::const_iterator it;
+
+    skip();
+    if (pos < s.size() && s[pos] == '(') {
+        ++pos;
+        v = L();
+        skip();
+        if (pos >= s.size() || s[pos] != ')')
+            throw runtime_error("expected ')'");
+        ++pos;
+        return v;
+    }
+    if (pos < s.size() && isdigit((unsigned char)s[pos])) {
+        start = pos;
+        while (pos < s.size() &&
+               (isdigit((unsigned char)s[pos]) || s[pos] == '.')) ++pos;
+        return atof(s.substr(start, pos - start).c_str());
+    }
+    if (pos < s.size() && isalpha((unsigned char)s[pos])) {
+        start = pos;
+        while (pos < s.size() &&
+               (isalnum((unsigned char)s[pos]) || s[pos] == '_')) ++pos;
+        name = s.substr(start, pos - start);
+        it = vars.find(name);
+        if (it == vars.end()) throw runtime_error("unknown var: " + name);
+        return it->second;
+    }
+    throw runtime_error("unexpected symbol");
+}
+
+// ---------- L: сравнение (низший приоритет) ----------
+double Parser::L() {
+    double v = E();
+    double r;
+    skip();
+    if (pos < s.size() && s[pos] == '<') {
+        if (pos + 1 < s.size() && s[pos + 1] == '=') {
+            pos += 2;
+            r = E();
+            return (v <= r) ? 1.0 : 0.0;
+        } else {
+            ++pos;
+            r = E();
+            return (v < r) ? 1.0 : 0.0;
+        }
+    }
+    return v;
+}
+
+double Parser::run() {
+    double v = L();
+    skip();
+    if (pos != s.size()) throw runtime_error("trailing characters");
+    return v;
+}
+
+int main() {
+    map<string,double> vars;
+    vars["x"] = 3;
+    vars["y"] = 5;
+
+    string line;
+    while (getline(cin, line)) {
+        try {
+            Parser p(line, vars);
+            cout << "= " << p.run() << "\n";
+        } catch (const exception& e) {
+            cout << "error: " << e.what() << "\n";
+        }
+    }
+    return 0;
+}
